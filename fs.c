@@ -237,7 +237,28 @@ int fs_write(int fildes, void *buf, size_t nbyte) {
 }
 
 int fs_truncate(int fildes, off_t length) {
-    (void)fildes;
-    (void)length;
-    return -1;
+    if (!valid_fd(fildes) || length < 0 || length > fs_get_filesize(fildes)) return -1;
+    int file = descriptors[fildes].file;
+    Entry *entry = &directory[file];
+    int keep = (int)((length + BLOCK_SIZE - 1) / BLOCK_SIZE);
+    int block = entry->first;
+    if (keep == 0) {
+        entry->first = END;
+    } else {
+        int previous;
+        int last = block_at(entry, keep - 1, &previous);
+        block = fat[last];
+        fat[last] = END;
+    }
+    while (block != END) {
+        int next = fat[block];
+        fat[block] = FREE;
+        block = next;
+    }
+    entry->size = (int)length;
+    for (int i = 0; i < FS_MAX_FD; i++) {
+        if (descriptors[i].used && descriptors[i].file == file && descriptors[i].offset > length)
+            descriptors[i].offset = (int)length;
+    }
+    return 0;
 }

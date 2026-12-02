@@ -2,9 +2,46 @@
 #include "disk.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+static int test_final(void) {
+    const int capacity = 4096 * 4096;
+    char *data = malloc(capacity + 1), *out = malloc(capacity);
+    assert(data && out);
+    for (int i = 0; i <= capacity; i++) data[i] = (char)(i % 251);
+    assert(make_fs("final.disk") == 0 && mount_fs("final.disk") == 0);
+    assert(fs_create("big") == 0 && fs_create("small") == 0);
+    int a = fs_open("big"), b = fs_open("big"), c = fs_open("small");
+    assert(a >= 0 && b >= 0 && c >= 0);
+    assert(fs_write(a, data, capacity + 1) == capacity);
+    assert(fs_free_blocks() == 0 && fs_write(c, data, 1) == 0);
+    assert(fs_read(b, out, capacity) == capacity && !memcmp(data, out, capacity));
+    assert(fs_truncate(a, capacity + 1) == -1 && fs_truncate(a, -1) == -1);
+    assert(fs_truncate(a, 8192) == 0 && fs_free_blocks() == 4094);
+    assert(fs_read(b, out, 1) == 0 && fs_get_filesize(b) == 8192);
+    assert(fs_write(b, data + 8192, 10) == 10);
+    assert(fs_get_filesize(a) == 8202 && fs_free_blocks() == 4093);
+    assert(fs_truncate(a, 4097) == 0 && fs_free_blocks() == 4094);
+    assert(fs_write(b, data + 4097, 100) == 100);
+    assert(fs_lseek(a, 0) == 0 && fs_read(a, out, 4197) == 4197);
+    assert(!memcmp(data, out, 4197));
+    assert(fs_truncate(a, 0) == 0 && fs_free_blocks() == 4096);
+    assert(fs_write(b, data, capacity) == capacity);
+    assert(fs_close(a) == 0 && fs_close(b) == 0 && fs_delete("big") == 0);
+    assert(fs_free_blocks() == 4096 && fs_write(c, data, 1) == 1);
+    assert(fs_close(c) == 0 && fs_delete("small") == 0);
+    char name[16];
+    for (int i = 0; i < 64; i++) { snprintf(name, sizeof name, "file%d", i); assert(fs_create(name) == 0); }
+    assert(fs_create("overflow") == -1);
+    assert(umount_fs("final.disk") == 0);
+    free(data); free(out);
+    puts("Final edge-case tests passed");
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "final")) return test_final();
     char data[21000], output[21000];
     for (int i = 0; i < (int)sizeof data; i++) data[i] = (char)(i % 127);
     if (argc == 2 && !strcmp(argv[1], "read")) {
